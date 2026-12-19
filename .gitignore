@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+# runtime state: never commit
+audit*.jsonl
+ledger*.json
+halt*.json
+.env
+.env.*
