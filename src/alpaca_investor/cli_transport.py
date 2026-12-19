@@ -13,7 +13,8 @@ This module therefore wraps it in a closed allowlist (CLAUDE.md §2, §3, §6, �
 - The subprocess gets a fresh environment built from scratch: paper
   credentials, ``ALPACA_LIVE_TRADE=false``, and an empty private config
   directory so no saved profile, OAuth token or ``live_trade`` profile setting
-  can be picked up. The parent process environment is never forwarded.
+  can be picked up. The parent process environment is never forwarded, except
+  ``SYSTEMROOT`` on Windows, which DNS lookups need and which holds no secret.
 - Only an absolute binary path is accepted (no PATH lookup), and the binary's
   reported version must equal the pinned version, because the CLI is an alpha
   whose commands and output may change between releases.
@@ -319,7 +320,7 @@ class AlpacaCliTransport:
     # -- internals -----------------------------------------------------------
 
     def _env(self) -> dict[str, str]:
-        return {
+        env = {
             "ALPACA_API_KEY": self._creds.api_key,
             "ALPACA_SECRET_KEY": self._creds.secret_key,
             "ALPACA_LIVE_TRADE": "false",
@@ -329,6 +330,9 @@ class AlpacaCliTransport:
             "HOME": self._config_dir,
             "PATH": "/usr/bin:/bin",
         }
+        if os.name == "nt" and os.environ.get("SYSTEMROOT"):
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        return env
 
     def _command_of(self, args: Sequence[str]) -> tuple[str, ...]:
         words = tuple(a for a in args if not a.startswith("-"))

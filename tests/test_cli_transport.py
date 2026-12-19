@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -341,6 +342,18 @@ def test_reads_reject_wrong_shape(paper_config, creds, tmp_path, method):
     t = make(paper_config, creds, tmp_path, FakeRunner(wrong))
     with pytest.raises(CliMalformedOutput):
         getattr(t, method)()
+
+
+def test_only_systemroot_is_forwarded_and_only_on_windows(paper_config, creds, tmp_path,
+                                                         monkeypatch):
+    monkeypatch.setenv("SYSTEMROOT", "C:/Windows")
+    monkeypatch.setenv("ALPACA_LIVE_TRADE", "true")
+    monkeypatch.setenv("SOME_PARENT_VALUE", "must-not-leak")
+    env = make(paper_config, creds, tmp_path, FakeRunner())._env()
+    own = {"ALPACA_API_KEY", "ALPACA_SECRET_KEY", "ALPACA_LIVE_TRADE", "ALPACA_CONFIG_DIR",
+           "ALPACA_OUTPUT", "ALPACA_QUIET", "HOME", "PATH"}
+    assert set(env) == own | ({"SYSTEMROOT"} if os.name == "nt" else set())
+    assert env["ALPACA_LIVE_TRADE"] == "false"
 
 
 # -- end to end with PaperBrokerAdapter ----------------------------------------

@@ -57,7 +57,7 @@ live. `AlpacaCliTransport` locks it down:
 - `order submit` takes only a DAY limit order, regular hours, buy/sell, positive decimal qty and
   limit price, and this app's own client order ID. Anything else is refused before the CLI starts.
 - The subprocess gets a fresh environment: paper keys, `ALPACA_LIVE_TRADE=false`, and an empty
-  private config dir, so no saved profile or OAuth token is used. The parent env is never passed.
+  private config dir, so no saved profile or OAuth token is used. The parent env is never passed, except `SYSTEMROOT` on Windows (needed for DNS).
 - Absolute binary path only, and the binary must report the pinned version (`v0.0.16`).
 - Timeout or any CLI error on submit becomes `UNKNOWN` + halt through `PaperBrokerAdapter`.
 - `account_number` is dropped from account reads.
