@@ -9,3 +9,4 @@ ledger*.json
 halt*.json
 .env
 .env.*
+!.env.example
