@@ -95,6 +95,10 @@ class PortfolioState:
     orders_submitted_today: int
     daily_realized_loss: Decimal  # positive number = loss
     used_client_order_ids: frozenset[str] = field(default_factory=frozenset)
+    # Per-symbol open orders. None means unknown and denies every order; {} means none open.
+    # The buy amounts must add up to open_buy_reserved.
+    open_buy_reserved_by_symbol: Optional[Mapping[str, Decimal]] = None
+    open_sell_qty_by_symbol: Optional[Mapping[str, Decimal]] = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,8 @@ class RiskDecision:
     client_order_id: Optional[str]
     max_cost: Optional[Decimal]
     evaluated_at: datetime
+    # The exact proposal that was checked. The broker adapter refuses any other.
+    proposal: Optional[OrderProposal] = None
 
     def to_record(self) -> dict:
         return {

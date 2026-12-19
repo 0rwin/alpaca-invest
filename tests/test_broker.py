@@ -1,6 +1,7 @@
 """CLAUDE.md §2.8, §2.9, §6, §11, §12, §13: idempotent submission and unknown-state handling."""
 import json
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,6 +16,7 @@ from alpaca_investor.broker import (
 from alpaca_investor.config import StartupConfig, TradingMode, resolve_startup_config
 from alpaca_investor.halt import HaltSwitch
 from alpaca_investor.ledger import OrderLedger
+from alpaca_investor.models import Side
 from alpaca_investor.risk import evaluate_order
 
 
@@ -37,6 +39,8 @@ class FakeTransport:
             "qty": payload["qty"],
             "type": payload["type"],
             "limit_price": payload["limit_price"],
+            "time_in_force": payload["time_in_force"],
+            "extended_hours": payload["extended_hours"],
             "status": status,
             "filled_qty": filled_qty,
         }
@@ -78,12 +82,12 @@ def paper_config():
 
 
 @pytest.fixture
-def env(tmp_path, paper_config):
+def env(tmp_path, paper_config, now):
     transport = FakeTransport()
     audit = AuditLog(tmp_path / "audit.jsonl")
     halt = HaltSwitch(tmp_path / "halt.json")
     ledger = OrderLedger(tmp_path / "ledger.json")
-    adapter = PaperBrokerAdapter(paper_config, transport, ledger, halt, audit)
+    adapter = PaperBrokerAdapter(paper_config, transport, ledger, halt, audit, clock=lambda: now)
     return dict(transport=transport, audit=audit, halt=halt, ledger=ledger, adapter=adapter,
                 tmp=tmp_path, config=paper_config)
 
@@ -204,6 +208,7 @@ def test_idempotency_survives_restart(env, proposal, approved, paper_config):
     restarted = PaperBrokerAdapter(
         paper_config, env["transport"], OrderLedger(env["tmp"] / "ledger.json"),
         HaltSwitch(env["tmp"] / "halt.json"), env["audit"],
+        clock=lambda: proposal.expires_at - timedelta(minutes=1),
     )
     r2 = restarted.submit(proposal, approved)
     assert "DUPLICATE_CLIENT_ORDER_ID" in r2.reasons
@@ -367,3 +372,44 @@ def test_adapter_never_holds_credentials(env):
     attrs = " ".join(vars(env["adapter"]).keys()).lower()
     for word in ("secret", "key", "token", "password"):
         assert word not in attrs
+
+
+# --- approval covers one exact, unexpired order ------------------------------
+
+
+@pytest.mark.parametrize("change", [
+    {"qty": Decimal("50")},
+    {"limit_price": Decimal("100.50")},
+    {"symbol": "MSFT"},
+    {"side": Side.SELL},
+])
+def test_changed_proposal_is_refused(env, proposal, approved, change):
+    r = env["adapter"].submit(replace(proposal, **change), approved)
+    assert r.state is SubmissionState.NOT_SUBMITTED
+    assert "PROPOSAL_CHANGED_SINCE_DECISION" in r.reasons
+    assert env["transport"].submitted == []
+
+
+def test_proposal_that_expired_after_the_decision_is_refused(env, proposal, approved):
+    late = PaperBrokerAdapter(env["config"], env["transport"], env["ledger"], env["halt"],
+                              env["audit"], clock=lambda: proposal.expires_at)
+    r = late.submit(proposal, approved)
+    assert r.state is SubmissionState.NOT_SUBMITTED
+    assert r.reasons == ("PROPOSAL_EXPIRED",)
+    assert env["transport"].submitted == []
+
+
+@pytest.mark.parametrize("field,value", [
+    ("limit_price", "999"),
+    ("limit_price", None),
+    ("type", "market"),
+    ("time_in_force", "gtc"),
+    ("extended_hours", True),
+])
+def test_broker_order_with_other_terms_halts(env, proposal, approved, monkeypatch, field, value):
+    original = env["transport"]._order
+    monkeypatch.setattr(env["transport"], "_order",
+                        lambda *a, **k: {**original(*a, **k), field: value})
+    r = env["adapter"].submit(proposal, approved)
+    assert "BROKER_STATE_MISMATCH" in r.reasons
+    assert env["halt"].active

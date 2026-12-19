@@ -34,11 +34,12 @@ active / not reconciled / stale, unknown or insufficient settled cash (net of op
 proposal, non-limit order, non-DAY time in force, extended hours, bad qty or price, market closed,
 symbol untradable or halted, fractional qty on non-fractionable symbol, quote missing / malformed /
 stale / future-dated / wrong symbol, limit too far from the quote, order below minimum, per-order
-cap, per-position cap, total exposure cap, daily order count, daily loss limit, sell beyond held
-quantity (no shorting).
+cap, per-position cap (including open buys), total exposure cap, open orders unknown or inconsistent, daily order count, daily loss limit, sell beyond held
+quantity net of open sells (no shorting).
 
 ## Broker adapter behaviour
 
+- Sends only the exact proposal the risk decision checked, and only before it expires.
 - Timeout or any transport error: `UNKNOWN`, halt, never resend.
 - Rejected, partially filled, unrecognised status, malformed body, wrong client order ID, or a
   broker order that doesn't match what was sent: halt.

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from conftest import NOW
 
 from alpaca_investor.broker import (
     BrokerTimeout,
@@ -28,7 +30,7 @@ from alpaca_investor.cli_transport import (
 )
 from alpaca_investor.config import StartupConfig, TradingMode, resolve_startup_config
 
-BIN = "/opt/alpaca/bin/alpaca"
+BIN = str(Path("/opt/alpaca/bin/alpaca").absolute())  # absolute on Windows too
 KEY = "PKTESTKEY0000"
 SECRET = "test-secret-value-not-real"
 
@@ -96,7 +98,9 @@ def payload(proposal):
 def order_echo(payload, status="new", filled="0"):
     return {"id": "broker-1", "client_order_id": payload["client_order_id"],
             "symbol": payload["symbol"], "side": payload["side"], "qty": payload["qty"],
-            "filled_qty": filled, "status": status, "limit_price": payload["limit_price"]}
+            "filled_qty": filled, "status": status, "limit_price": payload["limit_price"],
+            "type": payload["type"], "time_in_force": payload["time_in_force"],
+            "extended_hours": payload["extended_hours"]}
 
 
 # -- construction / mode gate ------------------------------------------------
@@ -347,7 +351,7 @@ def _adapter(paper_config, transport, tmp_path):
     from alpaca_investor.ledger import OrderLedger
     return (PaperBrokerAdapter(paper_config, transport, OrderLedger(tmp_path / "ledger.json"),
                                HaltSwitch(tmp_path / "halt.json"),
-                               AuditLog(tmp_path / "audit.jsonl")),
+                               AuditLog(tmp_path / "audit.jsonl"), clock=lambda: NOW),
             tmp_path / "audit.jsonl")
 
 

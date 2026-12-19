@@ -94,6 +94,8 @@ def portfolio():
         orders_submitted_today=0,
         daily_realized_loss=Decimal("0"),
         used_client_order_ids=frozenset(),
+        open_buy_reserved_by_symbol={},
+        open_sell_qty_by_symbol={},
     )
 
 

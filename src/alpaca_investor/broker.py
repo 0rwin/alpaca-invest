@@ -7,6 +7,7 @@ natural-language instructions.
 
 Rules enforced here:
 - one deterministic client order ID per proposal, recorded before sending;
+- only the exact proposal the risk decision checked can be sent, and only before it expires;
 - a client order ID is never sent twice, even after a restart or a timeout;
 - a timeout or transport error is UNKNOWN_SUBMISSION_STATE, never a retry;
 - rejections, partial fills, malformed or mismatched responses halt trading;
@@ -16,9 +17,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from enum import Enum
-from typing import Optional, Protocol
+from typing import Callable, Optional, Protocol
 
 from .audit import AuditLog
 from .config import StartupConfig, TradingMode
@@ -106,6 +108,10 @@ def _dec(value) -> Optional[Decimal]:
         return None
 
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class PaperBrokerAdapter:
     def __init__(
         self,
@@ -114,6 +120,8 @@ class PaperBrokerAdapter:
         ledger: OrderLedger,
         halt: HaltSwitch,
         audit: AuditLog,
+        *,
+        clock: Callable[[], datetime] = _utc_now,
     ):
         if config.mode is not TradingMode.PAPER:
             raise PermissionError("PaperBrokerAdapter only runs in paper mode")
@@ -122,6 +130,7 @@ class PaperBrokerAdapter:
         self._ledger = ledger
         self._halt = halt
         self._audit = audit
+        self._clock = clock
 
     # -- submission ---------------------------------------------------------
 
@@ -166,6 +175,10 @@ class PaperBrokerAdapter:
             r.append("RISK_DECISION_NOT_APPROVED")
         if decision.proposal_id != proposal.proposal_id:
             r.append("DECISION_PROPOSAL_MISMATCH")
+        if decision.proposal != proposal:
+            r.append("PROPOSAL_CHANGED_SINCE_DECISION")
+        if self._clock() >= proposal.expires_at:
+            r.append("PROPOSAL_EXPIRED")
         if decision.client_order_id != cid:
             r.append("CLIENT_ORDER_ID_MISMATCH")
         if not decision.policy_version:
@@ -243,11 +256,13 @@ class PaperBrokerAdapter:
                                 ["UNRECOGNISED_BROKER_STATUS"], halt="UNRECOGNISED_BROKER_STATUS")
 
         # Does the broker's order match what we asked for?
-        for field in ("symbol", "side"):
+        # VERIFY_WITH_ALPACA_CURRENT_DOCS: a missing field counts as a mismatch.
+        for field in ("symbol", "side", "type", "time_in_force", "extended_hours"):
             if order.get(field) != payload[field]:
                 reasons.append("BROKER_STATE_MISMATCH")
-        if _dec(order.get("qty")) != _dec(payload["qty"]):
-            reasons.append("BROKER_STATE_MISMATCH")
+        for field in ("qty", "limit_price"):
+            if _dec(order.get(field)) != _dec(payload[field]):
+                reasons.append("BROKER_STATE_MISMATCH")
         filled = _dec(order.get("filled_qty", "0"))
         if filled is None or filled > _dec(payload["qty"]):
             reasons.append("BROKER_STATE_MISMATCH")

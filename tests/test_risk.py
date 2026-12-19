@@ -355,3 +355,43 @@ def test_unexpected_input_type_denies_instead_of_raising(ctx):
     d = evaluate(ctx, market=None)
     assert d.approved is False
     assert d.reasons  # some reason, never an exception
+
+
+# --- open orders count towards limits ---------------------------------------
+
+
+def test_second_sell_of_the_same_shares_denies(ctx):
+    pf = replace(ctx["portfolio"], positions={"AAPL": Position(Decimal("0.5"), Decimal("50"))},
+                 open_sell_qty_by_symbol={"AAPL": Decimal("0.5")})
+    p = replace(ctx["proposal"], side=Side.SELL, limit_price=Decimal("99.90"))
+    assert_denied(evaluate(ctx, proposal=p, portfolio=pf), "SELL_EXCEEDS_POSITION")
+
+
+def test_sell_of_shares_not_already_being_sold_is_approved(ctx):
+    pf = replace(ctx["portfolio"], positions={"AAPL": Position(Decimal("1"), Decimal("100"))},
+                 open_sell_qty_by_symbol={"AAPL": Decimal("0.5")})
+    p = replace(ctx["proposal"], side=Side.SELL, limit_price=Decimal("99.90"))
+    d = evaluate(ctx, proposal=p, portfolio=pf)
+    assert d.approved, d.reasons
+
+
+def test_open_buys_count_towards_position_cap(ctx):
+    pf = replace(ctx["portfolio"], positions={"AAPL": Position(Decimal("1.5"), Decimal("150"))},
+                 open_buy_reserved=Decimal("99"),
+                 open_buy_reserved_by_symbol={"AAPL": Decimal("99")})
+    assert evaluate(ctx, portfolio=pf).reasons == ("POSITION_CAP_EXCEEDED",)
+
+
+@pytest.mark.parametrize("field", ["open_buy_reserved_by_symbol", "open_sell_qty_by_symbol"])
+def test_unknown_open_orders_deny(ctx, field):
+    pf = replace(ctx["portfolio"], **{field: None})
+    assert_denied(evaluate(ctx, portfolio=pf), "OPEN_ORDERS_UNKNOWN")
+
+
+@pytest.mark.parametrize("changes", [
+    {"open_buy_reserved": Decimal("10")},  # total says open buys, breakdown says none
+    {"open_sell_qty_by_symbol": {"AAPL": Decimal("-1")}},
+])
+def test_inconsistent_open_orders_deny(ctx, changes):
+    pf = replace(ctx["portfolio"], **changes)
+    assert_denied(evaluate(ctx, portfolio=pf), "OPEN_ORDERS_INCONSISTENT")

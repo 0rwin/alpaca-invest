@@ -70,6 +70,7 @@ def evaluate_order(
         client_order_id=client_order_id or None,
         max_cost=max_cost if not reasons else max_cost,
         evaluated_at=now,
+        proposal=proposal,
     )
 
 
@@ -95,6 +96,11 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
 
     # --- types: money must be Decimal ---------------------------------------
     quote = market.quote
+    open_buys = portfolio.open_buy_reserved_by_symbol
+    open_sells = portfolio.open_sell_qty_by_symbol
+    open_orders_known = open_buys is not None and open_sells is not None
+    if not open_orders_known:
+        r.append("OPEN_ORDERS_UNKNOWN")
     money = [
         proposal.qty,
         proposal.limit_price,
@@ -103,6 +109,8 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
         portfolio.daily_realized_loss,
         *(p.qty for p in portfolio.positions.values()),
         *(p.market_value for p in portfolio.positions.values()),
+        *(open_buys or {}).values(),
+        *(open_sells or {}).values(),
     ]
     if quote is not None:
         money += [quote.bid, quote.ask]
@@ -192,8 +200,14 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
 
     # --- numeric checks need clean inputs --------------------------------------
     max_cost = None
-    if not (types_ok and limits_ok and qty_ok and limit_ok):
+    if not (types_ok and limits_ok and qty_ok and limit_ok and open_orders_known):
         return r, max_cost
+
+    if (
+        any(v < 0 for v in (*open_buys.values(), *open_sells.values()))
+        or sum(open_buys.values(), Decimal("0")) != portfolio.open_buy_reserved
+    ):
+        r.append("OPEN_ORDERS_INCONSISTENT")
 
     notional = proposal.qty * proposal.limit_price
     if notional < limits.min_order_value:
@@ -220,7 +234,8 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
             if max_cost > account.settled_cash - portfolio.open_buy_reserved:
                 r.append("INSUFFICIENT_SETTLED_CASH")
         held_value = held.market_value if held else Decimal("0")
-        if held_value + max_cost > limits.max_position_value:
+        open_buy_value = open_buys.get(proposal.symbol, Decimal("0"))
+        if held_value + open_buy_value + max_cost > limits.max_position_value:
             r.append("POSITION_CAP_EXCEEDED")
         exposure = sum((p.market_value for p in portfolio.positions.values()), Decimal("0"))
         if exposure + portfolio.open_buy_reserved + max_cost > limits.max_total_exposure:
@@ -229,7 +244,8 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
         max_cost = Decimal("0")
         if notional > limits.max_order_value:
             r.append("ORDER_VALUE_CAP_EXCEEDED")
-        if held is None or proposal.qty > held.qty:
+        already_selling = open_sells.get(proposal.symbol, Decimal("0"))
+        if held is None or proposal.qty > held.qty - already_selling:
             r.append("SELL_EXCEEDS_POSITION")  # no shorting, ever
     else:
         r.append("INVALID_SIDE")
