@@ -14,6 +14,7 @@ It has **no live trading path** and **no real broker connection** yet.
 | `ledger.py` | Persistent list of every client order ID ever attempted. | §2.8 |
 | `halt.py` | Persistent halt / kill switch. Survives restart; only a named human can clear it. | §6, §11 |
 | `cli_transport.py` | `AlpacaCliTransport`: paper-only `Transport` that drives the official [Alpaca CLI](https://github.com/alpacahq/cli) through a closed command allowlist. See below. | §2, §3, §6, §10 |
+| `paper_setup.py` | Loads paper keys from a locked-down env file, builds the CLI transport, and runs a read-only connection check. | §2.5, §5 |
 | `audit.py` | Append-only UTC JSONL log with secret redaction. | §12 |
 
 ## Run the tests
@@ -60,20 +61,22 @@ live. `AlpacaCliTransport` locks it down:
 - Timeout or any CLI error on submit becomes `UNKNOWN` + halt through `PaperBrokerAdapter`.
 - `account_number` is dropped from account reads.
 
-Setup:
+Setup (one time):
 
 ```bash
-go install github.com/alpacahq/cli/cmd/alpaca@v0.0.16   # or brew install alpacahq/tap/cli
-export ALPACA_PAPER_API_KEY=...      # paper keys only; separate names from the CLI's own
-export ALPACA_PAPER_SECRET_KEY=...
+python -m pip install -e .
+scripts/install_alpaca_cli.sh            # installs the pinned CLI with Go (or: brew install alpacahq/tap/cli)
+cp .env.example .env                     # .env is git-ignored
+# paste your PAPER key and secret into .env
+python -m alpaca_investor.paper_setup --env-file .env
 ```
 
-```python
-from alpaca_investor.cli_transport import AlpacaCliTransport, PaperCredentials
-transport = AlpacaCliTransport(resolve_startup_config(os.environ),
-                               PaperCredentials.from_env(os.environ),
-                               "/abs/path/to/alpaca")
-```
+The last command is read-only: it shows account status, cash, multiplier, shorting and whether
+the market is open, and says "No orders were placed." It prints no keys or account number. The
+env file may only contain `ALPACA_PAPER_API_KEY`, `ALPACA_PAPER_SECRET_KEY` and `ALPACA_CLI_BIN`;
+anything else (like `TRADING_MODE` or `ALPACA_LIVE_TRADE`) is refused.
+
+In code, `paper_setup.build_paper_transport(env)` is the one place config becomes a transport.
 
 Known caveat: the CLI retries HTTP 429/5xx itself, including `POST /v2/orders`, with no off
 switch. The retried request carries the same client order ID, so the broker should refuse a
