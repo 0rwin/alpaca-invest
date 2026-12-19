@@ -135,7 +135,13 @@ def _evaluate(proposal, cid, account, market, portfolio, limits, system, now):
         r.append("DUPLICATE_CLIENT_ORDER_ID")
 
     # --- account: verified cash-only (CLAUDE.md §3) --------------------------
-    if account.account_type is not AccountType.CASH:
+    unleveraged_margin_ok = (
+        limits.allow_unleveraged_margin_account is True
+        and account.account_type is AccountType.MARGIN
+        and account.margin_enabled is False
+        and account.shorting_enabled is False
+    )
+    if account.account_type is not AccountType.CASH and not unleveraged_margin_ok:
         r.append("ACCOUNT_NOT_VERIFIED_CASH")
     if account.margin_enabled is not False:
         r.append("MARGIN_NOT_CONFIRMED_DISABLED")

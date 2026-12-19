@@ -395,3 +395,27 @@ def test_unknown_open_orders_deny(ctx, field):
 def test_inconsistent_open_orders_deny(ctx, changes):
     pf = replace(ctx["portfolio"], **changes)
     assert_denied(evaluate(ctx, portfolio=pf), "OPEN_ORDERS_INCONSISTENT")
+
+
+# --- paper exception: margin-type account without leverage ---------------------
+
+
+@pytest.mark.parametrize("allowed,changes,ok", [
+    (True, {}, True),
+    (False, {}, False),
+    (True, {"margin_enabled": True}, False),
+    (True, {"margin_enabled": None}, False),
+    (True, {"shorting_enabled": True}, False),
+    (True, {"shorting_enabled": None}, False),
+    (True, {"account_type": AccountType.UNKNOWN}, False),
+])
+def test_unleveraged_margin_account(ctx, allowed, changes, ok):
+    account = replace(ctx["account"], **{"account_type": AccountType.MARGIN, **changes})
+    limits = replace(ctx["limits"], allow_unleveraged_margin_account=allowed)
+    d = evaluate(ctx, account=account, limits=limits)
+    assert d.approved is ok
+    assert ("ACCOUNT_NOT_VERIFIED_CASH" in d.reasons) is not ok
+
+
+def test_margin_account_is_denied_unless_the_exception_is_set(ctx):
+    assert ctx["limits"].allow_unleveraged_margin_account is False

@@ -134,6 +134,12 @@ The supplied Master Securities Lending Agreement is a separate agreement governi
 - Send status notifications for approval, expiration, submission, broker acceptance/rejection, fill, cancellation, and system halt. Delivery failure of a notification must not affect the safe default of no new order.
 - A human-accessible emergency disable action must block new orders immediately and attempt only broker-supported cancellation of eligible open orders. It must be tested in paper mode.
 
+### Exception: autonomous paper trading
+
+Approved by the human owner on 2026-12-18, for paper mode only.
+
+**Autonomous paper trading.** In paper mode only, the bot may submit orders without per-order human approval when deterministic strategy code creates them and every risk check passes. A margin-type account is allowed only if the broker reports a 1x multiplier and shorting off. Spendable cash excludes the bot's sale proceeds until the next trading day. If no halt feed exists, a symbol counts as not halted only when it is tradable and its quote is fresh. Live trading still requires human approval for each order.
+
 ## 12. Audit, reporting, and document review
 
 - Use UTC timestamps and append-only audit records.

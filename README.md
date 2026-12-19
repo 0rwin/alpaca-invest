@@ -53,7 +53,8 @@ also close all positions, cancel all orders, request short locates, trade option
 live. `AlpacaCliTransport` locks it down:
 
 - Only these commands can run: `version`, `account get`, `clock`, `asset get`, `position list`,
-  `order list`, `order submit`, `order get-by-client-id`. There is no generic command method.
+  `order list`, `order submit`, `order get-by-client-id`, and read-only market data from the IEX
+  feed: `data latest-quote`, `data bars`. There is no generic command method.
 - `order submit` takes only a DAY limit order, regular hours, buy/sell, positive decimal qty and
   limit price, and this app's own client order ID. Anything else is refused before the CLI starts.
 - The subprocess gets a fresh environment: paper keys, `ALPACA_LIVE_TRADE=false`, and an empty
@@ -102,6 +103,21 @@ Reachable only from this computer. It refuses to start, and says why, if the mod
 
 Built so far: Overview (equity, cash, buying power, day P&L, market clock, halt banner),
 Positions and Orders (both refresh every 5 seconds). Read-only.
+
+## Paper bot (practice mode)
+
+```bash
+python scripts/run_bot.py          # once each trading day at 10:00 AM New York time
+python scripts/run_bot.py --once   # decide right now, then exit
+```
+
+It applies a fixed rule (`bot/strategy.py`) to SPY, QQQ, AAPL and MSFT, runs the risk engine, and
+records the result in `runtime/bot-practice.jsonl` and on the dashboard's Bot page. It gets only
+the broker's read methods, so **it cannot send an order**. Settings are in `bot/settings.py`.
+
+- Buys only when it holds none of a symbol, in whole shares up to $1,000.
+- The account must contain only the bot's own trades; anything else blocks every order.
+- Because nothing is bought, practice mode repeats a buy decision each day the rule still says buy.
 
 ## Not done yet (next slices)
 

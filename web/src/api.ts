@@ -42,6 +42,32 @@ export type Order = {
   placed_here: boolean | null
 }
 export type Orders = { orders: Part<{ rows: Order[]; may_have_more: boolean }>; fetched_at: string }
+export type BotDecision = {
+  symbol: string
+  signal: string
+  reason: string
+  close: string | null
+  average_50: string | null
+  average_200: string | null
+  side: string | null
+  qty: string | null
+  limit_price: string | null
+  would_send: boolean
+  failed_checks: string[]
+}
+export type BotState = {
+  running: boolean
+  error: string | null
+  status: {
+    last_report: {
+      at: string
+      scheduled: boolean
+      error: string | null
+      account_problems: string[]
+      decisions: BotDecision[]
+    } | null
+  } | null
+}
 export type System = { mode: string; halted: boolean; halt_reason: string | null }
 
 const ERRORS: Record<string, string> = {
@@ -58,6 +84,32 @@ export const WARNINGS: Record<string, string> = {
   MARGIN_NOT_CONFIRMED_OFF: 'Margin is on or unknown. Your rules need a 1x multiplier.',
   SHORTING_NOT_CONFIRMED_OFF: 'Short selling is on or unknown. Your rules need it off.',
   BLOCKED_STATUS_NOT_CONFIRMED_CLEAR: "Alpaca didn't confirm that the account is free of trading blocks.",
+}
+
+export const CHECKS: Record<string, string> = {
+  UPTREND: 'Price is above the 50-day, and the 50-day is above the 200-day',
+  HOLDING_TREND_INTACT: 'Holding, and price is still above the 50-day',
+  CLOSE_BELOW_FAST_AVERAGE: 'Price fell below the 50-day',
+  CLOSE_NOT_ABOVE_FAST_AVERAGE: 'Price is not above the 50-day',
+  FAST_NOT_ABOVE_SLOW_AVERAGE: 'The 50-day is not above the 200-day',
+  NOT_ENOUGH_HISTORY: 'Fewer than 200 days of prices',
+  MARKET_NOT_OPEN: 'The market is closed',
+  ACCOUNT_NOT_VERIFIED_CASH: 'This is a margin-type account',
+  MARGIN_NOT_CONFIRMED_DISABLED: 'Margin is not at 1x',
+  SHORTING_NOT_CONFIRMED_DISABLED: 'Short selling is not off',
+  ACCOUNT_NOT_RECONCILED: "The account doesn't match the bot's records",
+  QUOTE_STALE: 'The quote is too old',
+  QUOTE_MALFORMED: 'The quote is incomplete',
+  NO_USABLE_QUOTE: 'No usable quote',
+  SYMBOL_HALTED_OR_UNKNOWN: "Can't confirm that trading isn't halted",
+  TRADING_HALTED: 'Trading is halted',
+  ORDER_COUNT_LIMIT_REACHED: "Today's order limit is used up",
+  DAILY_LOSS_LIMIT_REACHED: "Today's loss limit was reached",
+  ONE_SHARE_IS_OVER_THE_ORDER_LIMIT: 'One share costs more than the order limit',
+  POSITIONS_DO_NOT_MATCH_BOT_ORDERS: "The account holds shares the bot didn't buy, or is missing some it did",
+  OPEN_ORDER_FROM_ELSEWHERE: 'There is an open order the bot did not place',
+  ORDER_MISSING_FROM_LEDGER: "An order is missing from the bot's records",
+  COMPUTER_CLOCK_IS_OFF: "This computer's clock doesn't match Alpaca's",
 }
 
 export const HALTS: Record<string, string> = {
@@ -80,6 +132,7 @@ export const getOverview = () => get<Overview>('overview')
 export const getPositions = () => get<Positions>('positions')
 export const getOpenOrders = () => get<Orders>('orders?status=open')
 export const getRecentOrders = () => get<Orders>('orders?status=all')
+export const getBot = () => get<BotState>('bot')
 export const getSystem = () => get<System>('system')
 
 const isDecimal = (v: string | null): v is string => v !== null && /^-?\d+(\.\d+)?$/.test(v)

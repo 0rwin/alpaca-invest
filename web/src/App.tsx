@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getSystem, HALTS } from './api'
+import Bot from './pages/Bot'
 import Orders from './pages/Orders'
 import Overview from './pages/Overview'
 import Positions from './pages/Positions'
@@ -7,6 +8,7 @@ import { usePolling } from './usePolling'
 
 const PAGES = [
   { hash: '#overview', label: 'Overview', Page: Overview },
+  { hash: '#bot', label: 'Bot', Page: Bot },
   { hash: '#positions', label: 'Positions', Page: Positions },
   { hash: '#orders', label: 'Orders', Page: Orders },
 ]

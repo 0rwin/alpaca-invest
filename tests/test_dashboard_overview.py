@@ -6,6 +6,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -107,7 +108,7 @@ def test_only_reads_exist(serve, tmp_path):
     routes = broker_service.make_routes(FakeTransport(), tmp_path / "halt.json")
     assert set(routes) == {
         ("GET", OVERVIEW), ("GET", SYSTEM), ("GET", "/api/broker/positions"),
-        ("GET", "/api/broker/orders")}
+        ("GET", "/api/broker/orders"), ("GET", "/api/broker/bot")}
     t = FakeTransport()
     assert serve(t)(OVERVIEW, method="POST", body={"symbol": "AAPL"})[0] == 404
     assert t.calls == []
@@ -197,6 +198,21 @@ def test_system_shows_a_halt_set_by_another_program(serve, tmp_path):
 def test_unreadable_halt_state_counts_as_halted(serve, tmp_path):
     (tmp_path / "halt.json").write_text("{broken")
     assert serve(FakeTransport())(SYSTEM)[1]["halted"] is True
+
+
+def test_bot_status(serve, tmp_path):
+    call, path = serve(FakeTransport()), tmp_path / "bot-status.json"
+    assert call("/api/broker/bot")[1] == {"running": False, "status": None, "error": None}
+    now = datetime.now(timezone.utc)
+    path.write_text(json.dumps({"heartbeat": now.isoformat()}))
+    assert call("/api/broker/bot")[1]["running"] is True
+    path.write_text(json.dumps({"heartbeat": (now - timedelta(minutes=10)).isoformat()}))
+    assert call("/api/broker/bot")[1]["running"] is False
+    path.write_text(json.dumps({"heartbeat": None}))
+    assert call("/api/broker/bot")[1] == {
+        "running": False, "status": {"heartbeat": None}, "error": None}
+    path.write_text("{broken")
+    assert call("/api/broker/bot")[1]["error"] == "BOT_STATUS_UNREADABLE"
 
 
 # --- starting up ------------------------------------------------------------------

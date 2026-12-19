@@ -56,6 +56,12 @@ PINNED_CLI_VERSION = "v0.0.16"
 
 RECENT_ORDER_LIMIT = 100
 
+# Free market data is real time from the IEX exchange only, so it is always requested by
+# name and never mixed with another feed. VERIFY_WITH_ALPACA_CURRENT_DOCS: entitlement.
+DATA_FEED = "iex"
+BAR_TIMEFRAMES = frozenset({"5Min", "1Day"})
+BAR_LIMIT = 10000
+
 # Every command this app may run. Nothing outside this set is ever executed.
 ALLOWED_COMMANDS: frozenset[tuple[str, ...]] = frozenset(
     {
@@ -67,6 +73,8 @@ ALLOWED_COMMANDS: frozenset[tuple[str, ...]] = frozenset(
         ("order", "list"),
         ("order", "submit"),
         ("order", "get-by-client-id"),
+        ("data", "latest-quote"),
+        ("data", "bars"),
     }
 )
 
@@ -91,6 +99,7 @@ FORBIDDEN_EXAMPLES: tuple[tuple[str, ...], ...] = (
 _SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 _DECIMAL_RE = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 _CID_RE = re.compile("^" + re.escape(CLIENT_ORDER_ID_PREFIX) + r"[0-9a-f]{32}$")
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
 
 _SUBMIT_KEYS = frozenset(
@@ -326,6 +335,39 @@ class AlpacaCliTransport:
         if not isinstance(orders, list):
             raise CliMalformedOutput("order list did not return a list")
         return orders
+
+    def get_latest_quote(self, symbol: str) -> dict:
+        if not isinstance(symbol, str) or not _SYMBOL_RE.fullmatch(symbol):
+            raise CliRefused("INVALID_SYMBOL")
+        reply = self._run_json(
+            ["data", "latest-quote", f"--symbol={symbol}", f"--feed={DATA_FEED}"], api=True)
+        if (not isinstance(reply, dict) or reply.get("symbol") != symbol
+                or not isinstance(reply.get("quote"), dict)):
+            raise CliMalformedOutput("latest-quote did not return a quote for the symbol")
+        return reply["quote"]
+
+    def get_bars(self, symbol: str, timeframe: str, start: str) -> list:
+        """Split-adjusted bars, oldest first, from ``start`` (YYYY-MM-DD) to now."""
+        if not isinstance(symbol, str) or not _SYMBOL_RE.fullmatch(symbol):
+            raise CliRefused("INVALID_SYMBOL")
+        if timeframe not in BAR_TIMEFRAMES:
+            raise CliRefused("INVALID_TIMEFRAME")
+        if not isinstance(start, str) or not _DATE_RE.fullmatch(start):
+            raise CliRefused("INVALID_START_DATE")
+        reply = self._run_json(
+            ["data", "bars", f"--symbol={symbol}", f"--timeframe={timeframe}", f"--start={start}",
+             f"--feed={DATA_FEED}", "--adjustment=split", "--sort=asc", f"--limit={BAR_LIMIT}"],
+            api=True)
+        if not isinstance(reply, dict) or reply.get("symbol") != symbol:
+            raise CliMalformedOutput("bars did not return the symbol")
+        bars = reply.get("bars")
+        if bars is None:
+            bars = []
+        if not isinstance(bars, list) or not all(isinstance(b, dict) for b in bars):
+            raise CliMalformedOutput("bars did not return a list")
+        if reply.get("next_page_token"):  # never pass off a partial history as complete
+            raise CliMalformedOutput("bars were cut off")
+        return bars
 
     # -- internals -----------------------------------------------------------
 

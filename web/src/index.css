@@ -73,6 +73,10 @@ nav a[aria-current] { color: var(--ink); border-color: var(--paper); }
 .switch button[aria-pressed='true'] { color: #1d1503; background: var(--paper); border-color: var(--paper); }
 .list-row { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
 
+.practice { padding: 10px 16px; border: 1px solid var(--paper); border-radius: 6px; }
+td { vertical-align: top; }
+tbody th { vertical-align: top; }
+
 .empty { padding: 32px 20px; color: var(--quiet); background: var(--surface); border-radius: 8px; }
 .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

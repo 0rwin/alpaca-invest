@@ -6,6 +6,7 @@ account IDs and new broker fields never reach the browser.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import threading
@@ -25,6 +26,7 @@ from ..paper_setup import build_paper_transport, load_env_file
 from .local_http import ApiError, Route, make_server
 
 PORT = 8765
+BOT_ALIVE_SECONDS = 150  # the bot writes a heartbeat every minute
 CACHE_SECONDS = 2.0  # several open tabs share one CLI call
 GATE_KEYS = ("TRADING_MODE", "ALPACA_BASE_URL", "SECURITIES_LENDING_ENABLED")
 
@@ -184,9 +186,23 @@ def make_routes(transport, halt_path: Path,
         halt = HaltSwitch(halt_path)  # read fresh: another program may have changed it
         return {"mode": "paper", "halted": halt.active, "halt_reason": halt.reason}
 
+    def bot(_q, _b) -> dict:
+        path = halt_path.parent / "bot-status.json"
+        if not path.exists():
+            return {"running": False, "status": None, "error": None}
+        try:
+            status = json.loads(path.read_text(encoding="utf-8"))
+            beat = status["heartbeat"]  # null once the bot has stopped
+            alive = beat is not None and abs((datetime.now(timezone.utc) - datetime.fromisoformat(
+                beat)).total_seconds()) < BOT_ALIVE_SECONDS
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"running": False, "status": None, "error": "BOT_STATUS_UNREADABLE"}
+        return {"running": alive, "status": status, "error": None}
+
     return {("GET", "/api/broker/overview"): lambda q, b: overview.get(),
             ("GET", "/api/broker/positions"): lambda q, b: positions.get(),
             ("GET", "/api/broker/orders"): orders,
+            ("GET", "/api/broker/bot"): bot,
             ("GET", "/api/broker/system"): system}
 
 

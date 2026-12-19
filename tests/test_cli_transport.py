@@ -200,6 +200,7 @@ def test_internal_runner_refuses_forbidden_commands(paper_config, creds, tmp_pat
 def test_no_public_method_runs_arbitrary_commands():
     public = {n for n in dir(AlpacaCliTransport) if not n.startswith("_")}
     assert public == {"submit_order", "get_order_by_client_order_id", "list_recent_orders", "get_account",
+                      "get_latest_quote", "get_bars",
                       "get_clock", "get_asset", "list_positions", "list_open_orders"}
 
 
@@ -350,6 +351,45 @@ def test_recent_orders_use_the_allowed_order_list_command(paper_config, creds, t
     argv = runner.api_calls[0]["argv"][1:]
     assert argv[:4] == ["order", "list", "--status=all", "--limit=100"]
     assert tuple(argv[:2]) in ALLOWED_COMMANDS
+
+
+def test_latest_quote(paper_config, creds, tmp_path):
+    runner = FakeRunner(ok({"symbol": "AAPL", "quote": {"bp": 99.9, "ap": 100.1}}))
+    quote = make(paper_config, creds, tmp_path, runner).get_latest_quote("AAPL")
+    assert quote == {"bp": Decimal("99.9"), "ap": Decimal("100.1")}
+    assert runner.api_calls[0]["argv"][1:5] == ["data", "latest-quote", "--symbol=AAPL", "--feed=iex"]
+
+
+def test_bars(paper_config, creds, tmp_path):
+    runner = FakeRunner(ok({"symbol": "AAPL", "bars": [{"c": 1.1}], "next_page_token": None}),
+                        ok({"symbol": "AAPL", "bars": None}))
+    t = make(paper_config, creds, tmp_path, runner)
+    assert t.get_bars("AAPL", "1Day", "2026-01-01") == [{"c": Decimal("1.1")}]
+    assert t.get_bars("AAPL", "5Min", "2026-12-18") == []
+    argv = runner.api_calls[0]["argv"]
+    assert argv[1:3] == ["data", "bars"]
+    assert {"--feed=iex", "--adjustment=split", "--sort=asc"} <= set(argv)
+
+
+@pytest.mark.parametrize("reply", [
+    {"symbol": "MSFT", "quote": {}, "bars": []}, {"symbol": "AAPL", "quote": None, "bars": "x"},
+    {"symbol": "AAPL", "bars": [1]}, {"symbol": "AAPL", "bars": [], "next_page_token": "more"}, []])
+def test_bad_market_data_is_refused(paper_config, creds, tmp_path, reply):
+    t = make(paper_config, creds, tmp_path, FakeRunner(ok(reply), ok(reply)))
+    with pytest.raises(CliMalformedOutput):
+        t.get_latest_quote("AAPL")
+    with pytest.raises(CliMalformedOutput):
+        t.get_bars("AAPL", "1Day", "2026-01-01")
+
+
+@pytest.mark.parametrize("args", [
+    ("--help", "1Day", "2026-01-01"), ("AAPL\n", "1Day", "2026-01-01"),
+    ("AAPL", "1Min", "2026-01-01"), ("AAPL", "1Day", "2026-01-01 --feed=sip"), ("AAPL", "1Day", None)])
+def test_bad_bar_requests_never_run(paper_config, creds, tmp_path, args):
+    runner = FakeRunner()
+    with pytest.raises(CliRefused):
+        make(paper_config, creds, tmp_path, runner).get_bars(*args)
+    assert runner.api_calls == []
 
 
 def test_only_systemroot_is_forwarded_and_only_on_windows(paper_config, creds, tmp_path,

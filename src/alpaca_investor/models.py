@@ -116,6 +116,9 @@ class RiskLimits:
     cost_buffer: Optional[Decimal]  # fraction reserved for movement/fees/rounding
     min_order_value: Optional[Decimal]
     max_account_snapshot_age: timedelta = timedelta(seconds=60)
+    # CLAUDE.md §11 paper exception: accept a margin-type account that has no leverage.
+    # The separate margin and shorting checks still apply to it.
+    allow_unleveraged_margin_account: bool = False
 
 
 @dataclass(frozen=True)
