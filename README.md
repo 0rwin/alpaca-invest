@@ -113,11 +113,24 @@ python scripts/run_bot.py --once   # decide right now, then exit
 
 It applies a fixed rule (`bot/strategy.py`) to SPY, QQQ, AAPL and MSFT, runs the risk engine, and
 records the result in `runtime/bot-practice.jsonl` and on the dashboard's Bot page. It gets only
-the broker's read methods, so **it cannot send an order**. Settings are in `bot/settings.py`.
+the broker's read methods, so practice mode cannot send an order. Settings are in `bot/settings.py`.
 
 - Buys only when it holds none of a symbol, in whole shares up to $1,000.
 - The account must contain only the bot's own trades; anything else blocks every order.
 - Because nothing is bought, practice mode repeats a buy decision each day the rule still says buy.
+
+### Sending paper orders (switched off)
+
+`bot/trader.py` sends orders through `PaperBrokerAdapter`. It needs both `orders_enabled=True` in
+`bot/settings.py` and `python scripts/run_bot.py --send-orders`.
+
+- Every check runs twice, the second time on fresh data right before sending.
+- Unfinished orders are looked up every 5 minutes and before each run. Nothing is ever resent.
+- A timeout, rejection, partial fill or account mismatch halts trading until a person clears it.
+- `python scripts/halt.py stop` blocks new orders at once; `status` and `clear` also exist. It does
+  not cancel orders already at Alpaca.
+- Everything is recorded in `runtime/audit.jsonl`.
+- The bot stops once the account has 100 orders, because it can no longer check the full history.
 
 ## Not done yet (next slices)
 

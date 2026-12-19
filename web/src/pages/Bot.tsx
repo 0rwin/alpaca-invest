@@ -4,7 +4,18 @@ import { usePolling } from '../usePolling'
 const SIGNALS: Record<string, string> = { BUY: 'Buy', SELL: 'Sell', HOLD: 'Do nothing', NO_DATA: 'No data' }
 const explain = (code: string) => CHECKS[code] ?? code
 
+const SENT: Record<string, string> = {
+  ACCEPTED: 'Sent, waiting to fill',
+  FILLED: 'Sent and filled',
+  PARTIALLY_FILLED: 'Sent, partly filled',
+  CANCELED: 'Sent, then cancelled',
+  REJECTED: 'Rejected by Alpaca',
+  UNKNOWN: 'Sent, result unknown',
+  NOT_SUBMITTED: 'Not sent',
+}
+
 function result(d: BotDecision): string {
+  if (d.sent) return SENT[d.sent.state] ?? d.sent.state
   if (d.would_send) return 'All checks passed'
   if (d.failed_checks.length) return 'Blocked'
   return 'No order needed'
@@ -21,7 +32,11 @@ export default function Bot() {
         <h2>Bot</h2>
         {data && <p className={data.running ? 'up' : 'quiet'}>{data.running ? 'Running' : 'Not running'}</p>}
       </div>
-      <p className="practice">Practice mode: the bot records what it would do and sends no orders.</p>
+      <p className="practice">
+        {data?.status?.mode === 'sending'
+          ? 'The bot sends paper orders by itself. To stop it: python scripts/halt.py stop'
+          : 'Practice mode: the bot records what it would do and sends no orders.'}
+      </p>
 
       {problem && <p className="problem" role="alert">{problem}</p>}
       {!problem && !data && <p className="quiet">Loading…</p>}
@@ -48,7 +63,7 @@ export default function Bot() {
                     <th scope="col">Last close</th>
                     <th scope="col">50-day</th>
                     <th scope="col">200-day</th>
-                    <th scope="col" className="text">Order it would send</th>
+                    <th scope="col" className="text">Order</th>
                     <th scope="col" className="text">Result</th>
                   </tr>
                 </thead>

@@ -1,1 +1,1 @@
-"""Paper trading bot. Practice mode only: it decides and records, and cannot send orders."""
+"""Paper trading bot. Practice mode by default; order sending (trader.py) is switched off."""

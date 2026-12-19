@@ -54,11 +54,13 @@ export type BotDecision = {
   limit_price: string | null
   would_send: boolean
   failed_checks: string[]
+  sent?: { state: string; reasons: string[] } | null
 }
 export type BotState = {
   running: boolean
   error: string | null
   status: {
+    mode: string
     last_report: {
       at: string
       scheduled: boolean
@@ -109,11 +111,20 @@ export const CHECKS: Record<string, string> = {
   POSITIONS_DO_NOT_MATCH_BOT_ORDERS: "The account holds shares the bot didn't buy, or is missing some it did",
   OPEN_ORDER_FROM_ELSEWHERE: 'There is an open order the bot did not place',
   ORDER_MISSING_FROM_LEDGER: "An order is missing from the bot's records",
+  ORDER_MISSING_AT_BROKER: "Alpaca has no record of an order the bot sent",
+  DUPLICATE_CLIENT_ORDER_ID: 'This order was already sent today',
   COMPUTER_CLOCK_IS_OFF: "This computer's clock doesn't match Alpaca's",
 }
 
 export const HALTS: Record<string, string> = {
   HALT_STATE_UNREADABLE: "The saved halt record can't be read, so trading is treated as halted.",
+  STOPPED_BY_PERSON: 'It was stopped with scripts/halt.py.',
+  UNKNOWN_SUBMISSION_STATE: "The bot couldn't confirm whether Alpaca received an order.",
+  PARTIAL_FILL: 'An order was only partly filled.',
+  BROKER_REJECTED: 'Alpaca rejected an order.',
+  ACCOUNT_DOES_NOT_MATCH_RECORDS: "The account doesn't match the bot's records.",
+  RECONCILIATION_FAILED: "The bot couldn't check an order with Alpaca.",
+  ORDER_SENDING_FAILED: 'The bot failed while sending an order.',
 }
 
 async function get<T>(path: string): Promise<T> {

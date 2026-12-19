@@ -10,6 +10,8 @@ from ..models import RiskLimits
 
 @dataclass(frozen=True)
 class BotSettings:
+    # Master switch for sending paper orders. Turning it on needs the owner's approval.
+    orders_enabled: bool = False
     symbols: tuple[str, ...] = ("SPY", "QQQ", "AAPL", "MSFT")
     fast_days: int = 50
     slow_days: int = 200

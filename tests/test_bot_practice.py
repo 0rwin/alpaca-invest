@@ -95,7 +95,8 @@ def test_the_bot_has_no_way_to_send_an_order():
     broker = ReadOnlyBroker(FakeTransport())
     assert not any("submit" in n or "cancel" in n for n in dir(broker))
     root = Path(__file__).resolve().parents[1]
-    for f in [*(root / "src/alpaca_investor/bot").glob("*.py"), root / "scripts/run_bot.py"]:
+    others = [f for f in (root / "src/alpaca_investor/bot").glob("*.py") if f.name != "trader.py"]
+    for f in [*others, root / "scripts/run_bot.py"]:
         text = f.read_text(encoding="utf-8")
         assert "submit_order" not in text and "PaperBrokerAdapter" not in text, f.name
 
