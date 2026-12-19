@@ -100,7 +100,8 @@ Reachable only from this computer. It refuses to start, and says why, if the mod
 - `web/`: the Vite page. It can't read `.env` or any file outside `web/`.
 - `runtime/`: halt state and other local records, ignored by git.
 
-Built so far: Overview (equity, cash, buying power, day P&L, market clock, halt banner). Read-only.
+Built so far: Overview (equity, cash, buying power, day P&L, market clock, halt banner),
+Positions and Orders (both refresh every 5 seconds). Read-only.
 
 ## Not done yet (next slices)
 

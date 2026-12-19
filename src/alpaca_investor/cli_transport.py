@@ -54,6 +54,8 @@ from .config import StartupConfig, TradingMode
 # The CLI version this module was checked against. Changing it is a reviewed change.
 PINNED_CLI_VERSION = "v0.0.16"
 
+RECENT_ORDER_LIMIT = 100
+
 # Every command this app may run. Nothing outside this set is ever executed.
 ALLOWED_COMMANDS: frozenset[tuple[str, ...]] = frozenset(
     {
@@ -313,6 +315,14 @@ class AlpacaCliTransport:
 
     def list_open_orders(self) -> list:
         orders = self._run_json(["order", "list", "--status=open", "--limit=500"], api=True)
+        if not isinstance(orders, list):
+            raise CliMalformedOutput("order list did not return a list")
+        return orders
+
+    def list_recent_orders(self) -> list:
+        """Newest orders in any state. Same allowed command as list_open_orders."""
+        orders = self._run_json(
+            ["order", "list", "--status=all", f"--limit={RECENT_ORDER_LIMIT}"], api=True)
         if not isinstance(orders, list):
             raise CliMalformedOutput("order list did not return a list")
         return orders

@@ -1,8 +1,24 @@
+import { useEffect, useState } from 'react'
 import { getSystem, HALTS } from './api'
+import Orders from './pages/Orders'
 import Overview from './pages/Overview'
+import Positions from './pages/Positions'
 import { usePolling } from './usePolling'
 
+const PAGES = [
+  { hash: '#overview', label: 'Overview', Page: Overview },
+  { hash: '#positions', label: 'Positions', Page: Positions },
+  { hash: '#orders', label: 'Orders', Page: Orders },
+]
+const current = () => PAGES.find((p) => p.hash === window.location.hash) ?? PAGES[0]
+
 export default function App() {
+  const [page, setPage] = useState(current)
+  useEffect(() => {
+    const onChange = () => setPage(current())
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
   const system = usePolling(getSystem, 5_000)
   const halt = system.data?.halted ? (system.data.halt_reason ?? 'UNKNOWN') : null
 
@@ -10,6 +26,13 @@ export default function App() {
     <div className="shell">
       <header className="top">
         <h1>Alpaca Investor</h1>
+        <nav aria-label="Pages">
+          {PAGES.map((p) => (
+            <a key={p.hash} href={p.hash} aria-current={p === page ? 'page' : undefined}>
+              {p.label}
+            </a>
+          ))}
+        </nav>
         <p className="paper">PAPER</p>
       </header>
       {halt && (
@@ -22,7 +45,7 @@ export default function App() {
           <strong>Can't confirm whether trading is halted.</strong> {system.error}
         </p>
       )}
-      <Overview />
+      <page.Page />
     </div>
   )
 }

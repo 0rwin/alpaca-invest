@@ -16,12 +16,13 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
-from ..broker import BrokerTimeout
-from ..cli_transport import CliAuthError, CliError, CliMalformedOutput, CliRefused
+from ..broker import CLIENT_ORDER_ID_PREFIX, BrokerTimeout
+from ..cli_transport import (
+    RECENT_ORDER_LIMIT, CliAuthError, CliError, CliMalformedOutput, CliRefused)
 from ..config import StartupRefused
 from ..halt import HaltSwitch
 from ..paper_setup import build_paper_transport, load_env_file
-from .local_http import Route, make_server
+from .local_http import ApiError, Route, make_server
 
 PORT = 8765
 CACHE_SECONDS = 2.0  # several open tabs share one CLI call
@@ -31,6 +32,11 @@ GATE_KEYS = ("TRADING_MODE", "ALPACA_BASE_URL", "SECURITIES_LENDING_ENABLED")
 ACCOUNT_FIELDS = ("status", "currency", "cash", "equity", "last_equity", "buying_power",
                   "multiplier", "shorting_enabled", "trading_blocked", "account_blocked")
 CLOCK_FIELDS = ("is_open", "timestamp", "next_open", "next_close")
+POSITION_FIELDS = ("symbol", "side", "qty", "avg_entry_price", "current_price",
+                   "market_value", "unrealized_pl")
+ORDER_FIELDS = ("symbol", "side", "type", "time_in_force", "qty", "notional", "filled_qty",
+                "filled_avg_price", "limit_price", "status", "submitted_at")
+OPEN_ORDER_LIMIT = 500  # what list_open_orders asks for
 
 
 def _pick(row, fields) -> dict:
@@ -71,6 +77,43 @@ def account_warnings(account: Mapping) -> list[str]:
     return out
 
 
+def _total(rows: list[dict], field: str) -> Optional[str]:
+    """Sum of one field, or None if any row's value is unknown."""
+    values = [_dec(r[field]) for r in rows]
+    return None if None in values else str(sum(values, Decimal("0")))
+
+
+def positions_view(raw) -> dict:
+    if not isinstance(raw, list):
+        raise CliMalformedOutput("positions reply was not a list")
+    rows = []
+    for item in raw:
+        row = _pick(item, POSITION_FIELDS)
+        if not isinstance(row["symbol"], str) or not row["symbol"]:
+            raise CliMalformedOutput("position without a symbol")
+        qty, avg, pl = (_dec(row[f]) for f in ("qty", "avg_entry_price", "unrealized_pl"))
+        cost = None if qty is None or avg is None else abs(qty * avg)
+        percent = (pl / cost * 100).quantize(Decimal("0.01")) if cost and pl is not None else None
+        rows.append({**row, "unrealized_percent": None if percent is None else str(percent)})
+    return {"rows": rows, "total_market_value": _total(rows, "market_value"),
+            "total_unrealized_pl": _total(rows, "unrealized_pl")}
+
+
+def orders_view(raw, limit: int) -> dict:
+    if not isinstance(raw, list):
+        raise CliMalformedOutput("orders reply was not a list")
+    rows = []
+    for item in raw:
+        row = _pick(item, ORDER_FIELDS)
+        if not all(isinstance(row[f], str) and row[f] for f in ("symbol", "status")):
+            raise CliMalformedOutput("order without a symbol or status")
+        cid = item.get("client_order_id")
+        row["placed_here"] = (cid.startswith(CLIENT_ORDER_ID_PREFIX) if isinstance(cid, str)
+                              else None)
+        rows.append(row)
+    return {"rows": rows, "may_have_more": len(rows) >= limit}
+
+
 def _attempt(fn: Callable[[], dict]) -> dict:
     """Run one read. Failures become a short code; raw broker text is never passed on."""
     try:
@@ -104,6 +147,8 @@ class _Cache:
 def make_routes(transport, halt_path: Path,
                 clock: Callable[[], float] = time.monotonic) -> dict[tuple[str, str], Route]:
     get_account, get_clock = transport.get_account, transport.get_clock
+    list_positions = transport.list_positions
+    list_open, list_recent = transport.list_open_orders, transport.list_recent_orders
 
     def read_account() -> dict:
         a = _pick(get_account(), ACCOUNT_FIELDS)
@@ -116,13 +161,32 @@ def make_routes(transport, halt_path: Path,
         return {"account": account.result(), "market": market.result(),
                 "fetched_at": datetime.now(timezone.utc).isoformat()}
 
-    overview = _Cache(read_overview, clock)
+    def read_positions() -> dict:
+        return {"positions": _attempt(lambda: positions_view(list_positions())),
+                "fetched_at": datetime.now(timezone.utc).isoformat()}
+
+    overview, positions = _Cache(read_overview, clock), _Cache(read_positions, clock)
+
+    def read_orders(fn, limit: int) -> Callable[[], dict]:
+        return lambda: {"orders": _attempt(lambda: orders_view(fn(), limit)),
+                        "fetched_at": datetime.now(timezone.utc).isoformat()}
+
+    order_lists = {"open": _Cache(read_orders(list_open, OPEN_ORDER_LIMIT), clock),
+                   "all": _Cache(read_orders(list_recent, RECENT_ORDER_LIMIT), clock)}
+
+    def orders(q, _b) -> dict:
+        wanted = order_lists.get(q.get("status", ""))
+        if wanted is None:
+            raise ApiError(400, "INVALID_ORDER_STATUS")
+        return wanted.get()
 
     def system(_q, _b) -> dict:
         halt = HaltSwitch(halt_path)  # read fresh: another program may have changed it
         return {"mode": "paper", "halted": halt.active, "halt_reason": halt.reason}
 
     return {("GET", "/api/broker/overview"): lambda q, b: overview.get(),
+            ("GET", "/api/broker/positions"): lambda q, b: positions.get(),
+            ("GET", "/api/broker/orders"): orders,
             ("GET", "/api/broker/system"): system}
 
 

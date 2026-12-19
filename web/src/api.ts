@@ -10,6 +10,38 @@ export type Account = {
 export type Market = { is_open: boolean | null; next_open: string | null; next_close: string | null }
 type Part<T> = { data: T; error: null } | { data: null; error: string }
 export type Overview = { account: Part<Account>; market: Part<Market>; fetched_at: string }
+export type Position = {
+  symbol: string
+  side: string | null
+  qty: string | null
+  avg_entry_price: string | null
+  current_price: string | null
+  market_value: string | null
+  unrealized_pl: string | null
+  unrealized_percent: string | null
+}
+export type Positions = {
+  positions: Part<{
+    rows: Position[]
+    total_market_value: string | null
+    total_unrealized_pl: string | null
+  }>
+  fetched_at: string
+}
+export type Order = {
+  symbol: string
+  side: string | null
+  type: string | null
+  qty: string | null
+  notional: string | null
+  filled_qty: string | null
+  filled_avg_price: string | null
+  limit_price: string | null
+  status: string
+  submitted_at: string | null
+  placed_here: boolean | null
+}
+export type Orders = { orders: Part<{ rows: Order[]; may_have_more: boolean }>; fetched_at: string }
 export type System = { mode: string; halted: boolean; halt_reason: string | null }
 
 const ERRORS: Record<string, string> = {
@@ -45,6 +77,9 @@ async function get<T>(path: string): Promise<T> {
   return body as T
 }
 export const getOverview = () => get<Overview>('overview')
+export const getPositions = () => get<Positions>('positions')
+export const getOpenOrders = () => get<Orders>('orders?status=open')
+export const getRecentOrders = () => get<Orders>('orders?status=all')
 export const getSystem = () => get<System>('system')
 
 const isDecimal = (v: string | null): v is string => v !== null && /^-?\d+(\.\d+)?$/.test(v)
@@ -59,14 +94,21 @@ export function money(value: string | null, signed = false): string {
   return (signed ? signedUsd : usd).format(value as Intl.StringNumericLiteral)
 }
 
+const shares = new Intl.NumberFormat('en-US', { maximumFractionDigits: 9 })
+export const quantity = (value: string | null) =>
+  isDecimal(value) ? shares.format(value as Intl.StringNumericLiteral) : 'Not reported'
+
 export function direction(value: string | null): 'up' | 'down' | 'flat' {
   if (!isDecimal(value) || !/[1-9]/.test(value)) return 'flat'
   return value.startsWith('-') ? 'down' : 'up'
 }
 
-export function when(value: string | null): string {
+export function when(value: string | null, withDate = false): string {
   const date = new Date(value ?? '')
   return Number.isNaN(date.getTime())
     ? 'at an unknown time'
-    : date.toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+    : date.toLocaleString([], {
+        ...(withDate ? { month: 'short', day: 'numeric' } : { weekday: 'long' }),
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+      })
 }

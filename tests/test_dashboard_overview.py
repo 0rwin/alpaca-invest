@@ -41,6 +41,11 @@ class FakeTransport:
             raise self.clock_fail
         return {"is_open": False, "next_open": "2026-12-21T09:30:00-05:00"}
 
+    def list_positions(self):
+        raise AssertionError("the Overview does not read positions or orders")
+
+    list_open_orders = list_recent_orders = list_positions
+
     def submit_order(self, payload):
         raise AssertionError("the Overview must never submit orders")
 
@@ -100,7 +105,9 @@ def test_other_sites_are_refused(serve, headers, code):
 
 def test_only_reads_exist(serve, tmp_path):
     routes = broker_service.make_routes(FakeTransport(), tmp_path / "halt.json")
-    assert set(routes) == {("GET", OVERVIEW), ("GET", SYSTEM)}
+    assert set(routes) == {
+        ("GET", OVERVIEW), ("GET", SYSTEM), ("GET", "/api/broker/positions"),
+        ("GET", "/api/broker/orders")}
     t = FakeTransport()
     assert serve(t)(OVERVIEW, method="POST", body={"symbol": "AAPL"})[0] == 404
     assert t.calls == []
@@ -220,3 +227,17 @@ def test_launcher_refuses_before_starting_anything(monkeypatch, capsys):
     monkeypatch.setenv("TRADING_MODE", "live")
     assert launcher.main() == 1
     assert "LIVE_MODE_LOCKED" in capsys.readouterr().out
+
+
+def test_launcher_notices_a_port_already_in_use():
+    path = Path(__file__).resolve().parents[1] / "scripts" / "run_dashboard.py"
+    spec = importlib.util.spec_from_file_location("run_dashboard", path)
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    server = make_server(0, {})
+    port = server.server_address[1]
+    try:
+        assert launcher.in_use(port) is True
+    finally:
+        server.server_close()
+    assert launcher.in_use(port) is False

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -16,6 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from alpaca_investor.config import StartupRefused, resolve_startup_config  # noqa: E402
+
+
+def in_use(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def main() -> int:
@@ -31,6 +38,12 @@ def main() -> int:
         return 1
     if not (ROOT / ".env").is_file():
         print("There is no .env file with your paper keys. See README.md.")
+        return 1
+
+    busy = [str(p) for p in (8765, 5173) if in_use(p)]
+    if busy:
+        print(f"Already in use: port {' and '.join(busy)}. The dashboard may already be running. "
+              "Try http://127.0.0.1:5173")
         return 1
 
     # Keys come only from .env, read by the Alpaca service. Nothing inherits them.

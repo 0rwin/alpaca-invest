@@ -199,7 +199,7 @@ def test_internal_runner_refuses_forbidden_commands(paper_config, creds, tmp_pat
 
 def test_no_public_method_runs_arbitrary_commands():
     public = {n for n in dir(AlpacaCliTransport) if not n.startswith("_")}
-    assert public == {"submit_order", "get_order_by_client_order_id", "get_account",
+    assert public == {"submit_order", "get_order_by_client_order_id", "list_recent_orders", "get_account",
                       "get_clock", "get_asset", "list_positions", "list_open_orders"}
 
 
@@ -342,6 +342,14 @@ def test_reads_reject_wrong_shape(paper_config, creds, tmp_path, method):
     t = make(paper_config, creds, tmp_path, FakeRunner(wrong))
     with pytest.raises(CliMalformedOutput):
         getattr(t, method)()
+
+
+def test_recent_orders_use_the_allowed_order_list_command(paper_config, creds, tmp_path):
+    runner = FakeRunner(ok([{"symbol": "AAPL"}]))
+    assert make(paper_config, creds, tmp_path, runner).list_recent_orders() == [{"symbol": "AAPL"}]
+    argv = runner.api_calls[0]["argv"][1:]
+    assert argv[:4] == ["order", "list", "--status=all", "--limit=100"]
+    assert tuple(argv[:2]) in ALLOWED_COMMANDS
 
 
 def test_only_systemroot_is_forwarded_and_only_on_windows(paper_config, creds, tmp_path,
