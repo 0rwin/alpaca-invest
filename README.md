@@ -86,6 +86,22 @@ duplicate (`VERIFY_WITH_ALPACA_CURRENT_DOCS`), and the app still treats the outc
 `tests/test_cli_binary.py` checks the real binary (version pin, `--dry-run` request body,
 paper routing) with fake keys when `ALPACA_CLI_BIN` is set. It sends no orders.
 
+## Dashboard
+
+```bash
+cd web && npm install && cd ..     # first time only
+python scripts/run_dashboard.py    # then open http://127.0.0.1:5173
+```
+
+Reachable only from this computer. It refuses to start, and says why, if the mode gate says no.
+
+- `src/alpaca_investor/dashboard/`: local service that reads `.env` and runs the allowed CLI
+  commands. The browser gets only an explicit list of fields, never keys or account IDs.
+- `web/`: the Vite page. It can't read `.env` or any file outside `web/`.
+- `runtime/`: halt state and other local records, ignored by git.
+
+Built so far: Overview (equity, cash, buying power, day P&L, market clock, halt banner). Read-only.
+
 ## Not done yet (next slices)
 
 - Run the CLI transport against a real paper account once paper keys are set up.

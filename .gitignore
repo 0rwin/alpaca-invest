@@ -7,6 +7,7 @@ __pycache__/
 audit*.jsonl
 ledger*.json
 halt*.json
+runtime/
 .env
 .env.*
 !.env.example
