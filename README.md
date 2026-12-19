@@ -13,6 +13,7 @@ It has **no live trading path** and **no real broker connection** yet.
 | `broker.py` | `PaperBrokerAdapter`: deterministic client order IDs, record-before-send, no retries, timeout becomes `UNKNOWN`, reconcile by client order ID. | §2.8–2.9, §6 |
 | `ledger.py` | Persistent list of every client order ID ever attempted. | §2.8 |
 | `halt.py` | Persistent halt / kill switch. Survives restart; only a named human can clear it. | §6, §11 |
+| `cli_transport.py` | `AlpacaCliTransport`: paper-only `Transport` that drives the official [Alpaca CLI](https://github.com/alpacahq/cli) through a closed command allowlist. See below. | §2, §3, §6, §10 |
 | `audit.py` | Append-only UTC JSONL log with secret redaction. | §12 |
 
 ## Run the tests
@@ -43,9 +44,47 @@ quantity (no shorting).
 - Reconcile looks the order up by client order ID. Resolving an unknown order does **not**
   lift the halt; a human does.
 
+## Alpaca CLI transport
+
+The Alpaca CLI is built for agents and runs every command immediately, with no prompts. It can
+also close all positions, cancel all orders, request short locates, trade options and switch to
+live. `AlpacaCliTransport` locks it down:
+
+- Only these commands can run: `version`, `account get`, `clock`, `asset get`, `position list`,
+  `order list`, `order submit`, `order get-by-client-id`. There is no generic command method.
+- `order submit` takes only a DAY limit order, regular hours, buy/sell, positive decimal qty and
+  limit price, and this app's own client order ID. Anything else is refused before the CLI starts.
+- The subprocess gets a fresh environment: paper keys, `ALPACA_LIVE_TRADE=false`, and an empty
+  private config dir, so no saved profile or OAuth token is used. The parent env is never passed.
+- Absolute binary path only, and the binary must report the pinned version (`v0.0.16`).
+- Timeout or any CLI error on submit becomes `UNKNOWN` + halt through `PaperBrokerAdapter`.
+- `account_number` is dropped from account reads.
+
+Setup:
+
+```bash
+go install github.com/alpacahq/cli/cmd/alpaca@v0.0.16   # or brew install alpacahq/tap/cli
+export ALPACA_PAPER_API_KEY=...      # paper keys only; separate names from the CLI's own
+export ALPACA_PAPER_SECRET_KEY=...
+```
+
+```python
+from alpaca_investor.cli_transport import AlpacaCliTransport, PaperCredentials
+transport = AlpacaCliTransport(resolve_startup_config(os.environ),
+                               PaperCredentials.from_env(os.environ),
+                               "/abs/path/to/alpaca")
+```
+
+Known caveat: the CLI retries HTTP 429/5xx itself, including `POST /v2/orders`, with no off
+switch. The retried request carries the same client order ID, so the broker should refuse a
+duplicate (`VERIFY_WITH_ALPACA_CURRENT_DOCS`), and the app still treats the outcome as `UNKNOWN`.
+
+`tests/test_cli_binary.py` checks the real binary (version pin, `--dry-run` request body,
+paper routing) with fake keys when `ALPACA_CLI_BIN` is set. It sends no orders.
+
 ## Not done yet (next slices)
 
-- A real `Transport` for the Alpaca paper REST API (credentials stay inside it).
+- Run the CLI transport against a real paper account once paper keys are set up.
 - Broker calendar/clock, asset and account readers to build the snapshots.
 - Proposal store with nonce-bound phone approvals and expiry.
 - Kill-switch cancel of open orders, session start reconciliation, daily report.
